@@ -697,10 +697,9 @@ function boot(){
   run();
   if(!window.__svgObserver){
     try{
-      var t=null;
       var mo=new MutationObserver(function(){
-        clearTimeout(t);
-        t=setTimeout(run,30);
+        /* فوري: من غير أي لحظة تظهر فيها مربعات */
+        run();
       });
       mo.observe(document.documentElement,{childList:true,subtree:true,characterData:true});
       window.__svgObserver=mo;
