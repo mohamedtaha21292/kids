@@ -1,5 +1,5 @@
 /* عالمي الصغير — service worker */
-var SHELL_CACHE='kids-shell-v1';
+var SHELL_CACHE='kids-shell-v2';
 var AUDIO_CACHE='kids-audio-v1';
 var SHELL_FILES=['./','./index.html'];
 
@@ -11,7 +11,11 @@ self.addEventListener('install',function(e){
 });
 
 self.addEventListener('activate',function(e){
-  e.waitUntil(self.clients.claim());
+  e.waitUntil(caches.keys().then(function(keys){
+    return Promise.all(keys.filter(function(k){
+      return k!==SHELL_CACHE&&k!==AUDIO_CACHE;
+    }).map(function(k){return caches.delete(k);}));
+  }).then(function(){return self.clients.claim();}));
 });
 
 self.addEventListener('fetch',function(e){
@@ -30,7 +34,22 @@ self.addEventListener('fetch',function(e){
     );
     return;
   }
-  /* نفس الموقع: من الكاش الأول، وبعدين الشبكة */
+  if(req.mode==='navigate'){
+    /* صفحة البرنامج: الشبكة الأول (علشان التحديثات)، وبعدين الكاش */
+    e.respondWith(
+      fetch(req).then(function(resp){
+        if(resp&&resp.ok){
+          var copy=resp.clone();
+          caches.open(SHELL_CACHE).then(function(c){c.put('./index.html',copy);});
+        }
+        return resp;
+      }).catch(function(){
+        return caches.match('./index.html').then(function(r){return r||caches.match('./');});
+      })
+    );
+    return;
+  }
+  /* باقي الملفات: من الكاش الأول، وبعدين الشبكة */
   e.respondWith(
     caches.match(req,{ignoreSearch:true}).then(function(hit){
       if(hit){return hit;}
@@ -40,9 +59,7 @@ self.addEventListener('fetch',function(e){
           caches.open(SHELL_CACHE).then(function(c){c.put(req,copy);});
         }
         return resp;
-      }).catch(function(){
-        return caches.match('./index.html').then(function(r){return r||caches.match('./');});
-      });
+      }).catch(function(){return caches.match('./index.html');});
     })
   );
 });
