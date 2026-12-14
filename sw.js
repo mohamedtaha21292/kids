@@ -1,5 +1,5 @@
 /* عالمي الصغير — service worker */
-var SHELL_CACHE='kids-shell-v2';
+var SHELL_CACHE='kids-shell-v3';
 var AUDIO_CACHE='kids-audio-v1';
 var SHELL_FILES=['./','./index.html'];
 
