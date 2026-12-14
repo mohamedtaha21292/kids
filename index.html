@@ -185,6 +185,28 @@ body.has-player #stage{padding-bottom:12vmin}
 }
 #player .pbtn:hover{background:rgba(255,255,255,.3)}
 
+
+/* ---------- offline bar ---------- */
+#offbar{margin:0 0 1.2vmin}
+.offbar{
+  display:flex;align-items:center;justify-content:center;gap:2vmin;flex-wrap:wrap;
+  background:#eef5f2;border:.3vmin solid #cfe3dc;border-radius:2.2vmin;
+  padding:1.4vmin 2vmin;max-width:190vmin;margin:0 auto;
+}
+.offbar.done{background:#e9f6ea;border-color:#c3e6c6}
+.offbar.busy{background:#fff7e6;border-color:#f0dcae}
+.offbtn{
+  font-family:inherit;font-weight:900;font-size:2.2vmin;border:0;cursor:pointer;
+  border-radius:1.8vmin;padding:1.8vmin 3vmin;background:#0f5a63;color:#fff;
+  box-shadow:0 .5vmin 1.2vmin rgba(20,50,55,.16);
+}
+.offtxt{text-align:center}
+.offtxt b{display:block;font-size:2.2vmin;font-weight:900;color:#0f5a63}
+.offstat{display:block;font-size:1.7vmin;font-weight:400;color:#6d8489;margin-top:.4vmin}
+.offprog{width:46vmin;height:1.6vmin;background:#efe3c6;border-radius:1vmin;overflow:hidden;margin:.9vmin auto .3vmin}
+.offprog span{display:block;height:100%;background:#d98324;border-radius:1vmin;transition:width .2s ease}
+.okmark{font-size:3.4vmin;color:#2f8a3f;font-weight:900}
+
 /* ---------- footer ---------- */
 #foot{
   flex:0 0 auto;text-align:center;font-size:1.35vmin;font-weight:400;color:#8d9c9f;
@@ -251,6 +273,11 @@ body.has-player #stage{padding-bottom:12vmin}
   .card .lbl{font-size:4.6vmin}
   .card .sub{font-size:3vmin}
   .card .big{font-size:16vmin}
+  .offbtn{font-size:3.8vmin;padding:3vmin 4vmin;width:100%}
+  .offtxt b{font-size:4vmin}
+  .offstat{font-size:2.9vmin}
+  .offprog{width:70vmin;height:2.6vmin}
+  .okmark{font-size:6vmin}
   #foot{font-size:2.2vmin}
   #toast{font-size:3.4vmin}
 }
@@ -489,12 +516,13 @@ function speak(txt,lang){
 function setTitle(ar,en){tAr.textContent=ar;tEn.textContent=en||'';}
 function show(html,ar,en,noFocus){
   stage.innerHTML=html;stage.scrollTop=0;setTitle(ar,en);
+  if(window.OFFLINE&&window.OFFLINE.afterRender){try{window.OFFLINE.afterRender();}catch(e){}}
   if(!noFocus){var f=stage.querySelector('.focusable');if(f)f.focus();}
 }
 function go(fn){stack.push({fn:curFn});curFn=fn;fn();}
 var curFn=null;
 function home(){
-  var h='<div class="wrap"><div class="grid">';
+  var h='<div class="wrap"><div id="offbar"></div><div class="grid">';
   for(var i=0;i<SECTIONS.length;i++){
     var s=SECTIONS[i];
     h+='<button class="tile focusable" data-sec="'+s.id+'" style="background:'+s.c+'">'
@@ -981,6 +1009,135 @@ function hashRoute(){
 }
 window.addEventListener('load',function(){if(!hashRoute())home();});
 if(!hashRoute())home();
+})();
+
+</script>
+<script>
+/* الحفظ للاستخدام من غير نت — offline module */
+(function(){
+  var AUDIO_CACHE='kids-audio-v1';
+  var SHELL_CACHE='kids-shell-v1';
+  var KEY='kids_offline_v1';
+  var supported=('serviceWorker' in navigator)&&('caches' in window)&&('Promise' in window);
+  var state={busy:false,done:false,have:0,total:0,msg:'',failed:0};
+  try{state.done=localStorage.getItem(KEY)==='1';}catch(e){}
+  var bound=false;
+
+  function audioUrls(){
+    var q=window.__QURAN__||[],out=[],i,j;
+    for(i=0;i<q.length;i++){for(j=0;j<q[i].ayahs.length;j++){out.push(q[i].ayahs[j].a);}}
+    return out;
+  }
+  function pct(){
+    if(!state.total)return 0;
+    return Math.min(100,Math.round(state.have*100/state.total));
+  }
+  function barHTML(){
+    if(!supported){
+      return '<div class="offbar"><div class="offstat">الحفظ من غير نت مش متاح في المتصفح ده. البرنامج شغال عادي بالنت.</div></div>';
+    }
+    if(state.busy){
+      return '<div class="offbar busy"><div class="offtxt"><b>بننزّل كل حاجة… '+state.have+' من '+state.total+'</b>'
+        +'<div class="offprog"><span style="width:'+pct()+'%"></span></div>'
+        +'<span class="offstat">سيب الصفحة مفتوحة لحد ما يخلص</span></div></div>';
+    }
+    if(state.done){
+      return '<div class="offbar done"><span class="okmark">✓</span><div class="offtxt"><b>البرنامج محفوظ على الجهاز</b>'
+        +'<span class="offstat">يشتغل من غير نت — الحروف والقصص والقرآن كله</span></div></div>';
+    }
+    return '<div class="offbar"><button class="offbtn focusable" id="btnOff">⬇ نزّل كل حاجة للاستخدام من غير نت</button>'
+      +'<div class="offstat">'+(state.msg||'مرة واحدة بس — بتحفظ البرنامج و١٤ سورة على الجهاز')+'</div></div>';
+  }
+  function refresh(){
+    var host=document.getElementById('offbar');
+    if(!host){return;}
+    host.innerHTML=barHTML();
+    bind();
+  }
+  function bind(){
+    var b=document.getElementById('btnOff');
+    if(b&&!b.__bound){b.__bound=true;b.addEventListener('click',start);}
+  }
+  function finish(){
+    state.busy=false;
+    if(state.failed>state.total*0.5){
+      state.msg='النت ضعيف، جرّب تاني لما الشبكة تبقى أحسن';
+      refresh();return;
+    }
+    state.done=true;
+    try{localStorage.setItem(KEY,'1');}catch(e){}
+    refresh();
+  }
+  function start(){
+    if(state.busy||state.done||!supported){return;}
+    if(navigator.onLine===false){state.msg='محتاج نت مرة واحدة بس لتنزيل الملفات';refresh();return;}
+    state.busy=true;state.have=0;state.failed=0;state.msg='';
+    var urls=audioUrls();
+    state.total=urls.length;
+    refresh();
+    caches.open(AUDIO_CACHE).then(function(cache){
+      var i=0;
+      function one(u){
+        return cache.match(u).then(function(hit){
+          if(hit){state.have++;return;}
+          return fetch(u,{mode:'no-cors'}).then(function(r){return cache.put(u,r);}).then(function(){
+            state.have++;
+          }).catch(function(){state.failed++;state.have++;});
+        });
+      }
+      function next(){
+        if(i>=urls.length){finish();return;}
+        var u=urls[i++];
+        one(u).then(function(){
+          if(i%4===0){refresh();}
+          next();
+        });
+      }
+      var k=0;
+      for(k=0;k<3;k++){next();}
+    }).catch(function(){
+      state.busy=false;state.msg='حصلت مشكلة في التنزيل، جرّب تاني';refresh();
+    });
+  }
+  function register(){
+    if(!supported){return;}
+    try{
+      navigator.serviceWorker.register('sw.js',{scope:'./'}).catch(function(){});
+    }catch(e){}
+  }
+  window.OFFLINE={
+    barHTML:barHTML,
+    afterRender:function(){bind();},
+    start:start,
+    state:state
+  };
+  register();
+  function boot(){refresh();}
+  if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',boot);}else{boot();}
+  setTimeout(boot,300);
+  window.addEventListener('online',function(){if(!state.done&&!state.busy){state.msg='';refresh();}});
+  window.addEventListener('offline',function(){if(!state.done&&!state.busy){state.msg='مفيش نت — التنزيل محتاج نت مرة واحدة';refresh();}});
+  /* فحص أوفلاين (يظهر بس لما اللينك ينتهي بـ #offline-check) */
+  if((location.hash||'').indexOf('offline-check')>=0){
+    window.addEventListener('load',function(){
+      setTimeout(function(){
+        var urls=audioUrls();
+        function has(u){return ('caches' in window)?caches.match(u).then(function(r){return !!r;}).catch(function(){return false;}):Promise.resolve(false);}
+        var audioCount=('caches' in window)?caches.open(AUDIO_CACHE).then(function(c){return c.keys();}).then(function(k){return k.length;}).catch(function(){return -1;}):Promise.resolve(-1);
+        var playTest=urls.length?fetch(urls[0]).then(function(r){return r.arrayBuffer();}).then(function(b){return 'ok '+b.byteLength+' bytes';}).catch(function(e){return 'FAIL '+e;})
+          :Promise.resolve('no urls');
+        Promise.all([has('./'),has('./index.html'),has(urls[0]||'./'),audioCount,playTest]).then(function(v){
+          var d=document.createElement('div');
+          d.id='offlineCheck';
+          var rows=[['online',navigator.onLine],['sw',!!(navigator.serviceWorker&&navigator.serviceWorker.controller)],['shell',v[0]],['index',v[1]],['audio',v[2]],['cached files',v[3]],['play test',v[4]],['done',state.done]];
+          d.setAttribute('data-json',JSON.stringify({online:navigator.onLine,sw:!!(navigator.serviceWorker&&navigator.serviceWorker.controller),shell:v[0],index:v[1],audio:v[2],cached:v[3],play:v[4],done:state.done}));
+          d.style.cssText='position:fixed;left:8px;top:8px;z-index:9999;background:#0b2b26;color:#fff;font:600 15px/1.5 monospace;padding:10px 14px;border-radius:10px;direction:ltr;text-align:left;max-width:520px;white-space:pre';
+          d.textContent=rows.map(function(r){return r[0]+': '+r[1];}).join('\n');
+          document.body.appendChild(d);
+        });
+      },1500);
+    });
+  }
 })();
 
 </script>
